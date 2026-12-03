@@ -271,18 +271,34 @@ input[type=range] { accent-color: var(--ac) !important; }   /* !important: one s
 #meta-display, .time-input, #gif-status, #video-overlay, .tt-val,
 #events-table, #phases-table, #runs-table { font-variant-numeric: tabular-nums; }
 
-/* Skip to the next in-play moment: floats over the pitch while the ball is out of play */
+/* Skip to the next in-play moment: a fixed-size pill beside play and restart, so the bar never changes size.
+   Green "In play" while the ball is live, orange "Next in play" (clickable) while it is out, pink "Ball out" if nothing is left to skip to. */
 #btn-skip-out {
-  position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3;
-  display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 16px;
-  border: 0; border-radius: 99px; background: rgba(0, 0, 0, 0.78); color: #fff;
-  font-size: 13px; cursor: pointer; white-space: nowrap;
+  flex: none; width: 114px; height: 36px; padding: 0; border-radius: 99px; gap: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; border: 1px solid transparent; cursor: default;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
-#btn-skip-out em { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #ff9a9e; }
-#btn-skip-out b { padding: 5px 12px; border-radius: 99px; background: #FAA51A; color: #16161d; font-weight: 700; }
-#btn-skip-out:hover b { filter: brightness(1.1); }
+#btn-skip-out .sk-ic { display: none; width: 12px; height: 12px; fill: currentColor; stroke: none; }
+#btn-skip-out .sk-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+#btn-skip-out[data-state="live"] { background: rgba(125, 255, 168, 0.1); border-color: rgba(125, 255, 168, 0.45); color: #7dffa8; }
+#btn-skip-out[data-state="live"] .sk-dot { box-shadow: 0 0 8px currentColor; }
+#btn-skip-out[data-state="out"] { background: #FAA51A; border-color: #FAA51A; color: #16161d; cursor: pointer; box-shadow: 0 0 0 4px rgba(250, 165, 26, 0.28); }
+#btn-skip-out[data-state="out"] .sk-dot { display: none; }
+#btn-skip-out[data-state="out"] .sk-ic { display: block; }
+#btn-skip-out[data-state="out"]:hover { filter: brightness(1.08); }
+#btn-skip-out[data-state="end"] { background: rgba(255, 154, 158, 0.1); border-color: rgba(255, 154, 158, 0.4); color: #ff9a9e; }
+#btn-skip-out:active { transform: none; }
+#btn-skip-out[data-state="live"]:active, #btn-skip-out[data-state="end"]:active { transform: none; }
 #btn-skip-out:focus-visible { outline: 2px solid #FAA51A; outline-offset: 2px; }
 #btn-skip-out[hidden] { display: none; }
+/* Narrower play bar: the pill shrinks to a round icon (the words stay in its tooltip) so the seek bar keeps its room */
+#controls { container-type: inline-size; }
+@container (max-width: 1320px) {
+  #btn-skip-out { width: 36px; }
+  #btn-skip-out .sk-txt { display: none; }
+}
+
 
 /* Brand: DM Mono for numbers and data */
 #events-table td, #phases-table td, #runs-table td, .tt-val { font-size: 12.5px; }
@@ -581,7 +597,9 @@ body { background: transparent; }
 #kbd-wrap + #btn-fx,#btn-fx + #btn-export-open{margin-left:0}
 #btn-fx{display:inline-flex;align-items:center;gap:6px;padding:8px 12px}
 #btn-fx .ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#btn-fx.on{border-color:#FAA51A}
+#btn-fx .fx-state{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:999px;background:rgba(0,0,0,.14);color:rgba(0,0,0,.65)}
+#btn-fx.on{opacity:1;background:#FAA51A;border-color:#FAA51A;color:#16161d;font-weight:700}
+#btn-fx.on .fx-state{background:#16161d;color:#FAA51A}
 #btn-kbd{display:inline-flex;align-items:center;gap:6px;padding:8px 12px}
 #btn-kbd .ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #btn-kbd.on,#btn-kbd:hover{border-color:#FAA51A}
@@ -654,3 +672,7 @@ body { background: transparent; }
   #events-table td, #events-table th { padding-top: 10px; padding-bottom: 10px; }
   .time-input, .ctrl-select { min-height: 36px; }
 }
+
+#flt-saved { max-width: 180px; }
+#flt-save-box { display: inline-flex; gap: 6px; align-items: center; }
+#flt-save-box[hidden], #flt-saved[hidden] { display: none; }

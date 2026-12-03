@@ -303,7 +303,7 @@ let T = {};
 const MARGIN_PLAIN = 2.3;     // metres around the pitch inside the picture (the goal nets are 2 m deep, so the grass must reach past them)
 const MARGIN_BOARDS = 8.0;    // with boards and crowd: grass run-off, a small gap, the 2.4 m board band, then a strip of stand with the crowd
 let showBoards = false;                                              // the Effects button: boards, crowd and light; off = the plain pitch
-try { if (localStorage.getItem('opta-fx2') === 'on') showBoards = true; } catch (e) { /* storage unavailable */ }
+try { localStorage.removeItem('opta-fx2'); } catch (e) { /* storage unavailable */ }   // effects always start off; clear the old saved choice
 const showFx = true;
 let MARGIN = showBoards ? MARGIN_BOARDS : MARGIN_PLAIN;
 const GRASS_RUNOFF = 2.2;     // grass beyond the touchlines/goal lines (metres): beyond the net depth so the whole net sits on grass; stays below MARGIN so a thin dark rim remains
@@ -480,10 +480,20 @@ function drawBoards(fi) {
 // A strip of stand behind the boards on all four sides, mostly home colours, with one away block behind the right-hand goal.
 // Items: phone lights that twinkle and flash, and smoke and flares in the away end.
 // The fixed parts are drawn into the cached pitch layer; the twinkling, flares and smoke are drawn live in drawCrowdLive.
-const CROWD_IN = AD_BAND_IN + AD_BOARD_H + 0.3;
+const BARRIER_M = 0.9;                                              // behind the boards: a low wall (0.35 m) and a clear walkway
+const CROWD_IN = AD_BAND_IN + AD_BOARD_H + BARRIER_M;
 function _rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function _rgb(c) { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); const v = m ? parseInt(m[1], 16) : 0x888888; return [v >> 16 & 255, v >> 8 & 255, v & 255]; }
+function _rgb(c) { if (/^rgb/i.test(c || '')) { const n = String(c).match(/\d+/g); if (n && n.length >= 3) return [+n[0], +n[1], +n[2]]; } const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); const v = m ? parseInt(m[1], 16) : 0x888888; return [v >> 16 & 255, v >> 8 & 255, v & 255]; }
 function _mix(c, o, k) { const a = _rgb(c), b = _rgb(o); return 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(',') + ')'; }
+// A kit colour that is black or navy vanishes against the dark stand, so the crowd (and the flares) use a lifted version of it.
+// Only dark colours change; anything bright enough is returned as it is.
+function _liftDark(c) {
+  const [r, g, b] = _rgb(c), l = (r * 299 + g * 587 + b * 114) / 1000;
+  if (l >= 60) return c;
+  const k = l < 30 ? 0.5 : 0.38;
+  return '#' + [r, g, b].map(v => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0')).join('');
+}
+function _lighten(c, k) { return _rgb(c).map(v => Math.round(v + (255 - v) * k)); }
 let _crowd = null, _crowdKey = '';
 function _crowdModel() {
   const L = T.L, Wp = T.Wp, key = [L, Wp, MARGIN].join('|');
@@ -502,7 +512,7 @@ function _crowdModel() {
       const x = xa + r() * (xb - xa), y = ya + r() * (yb - ya);
       const d = rot === 0 ? y - y0 : rot === Math.PI ? -y - y0 : rot < 0 ? -x - x0 : x - x0;   // depth from the boards (0) to the back (MARGIN-CROWD_IN)
       const u = Math.min(1, d / (MARGIN - CROWD_IN)), q = r();
-      const kind = away ? (q < 0.8 ? 0 : q < 0.9 ? 1 : 2) : (q < 0.72 ? 0 : q < 0.84 ? 1 : 2);
+      const kind = away ? (q < 0.86 ? 0 : q < 0.94 ? 1 : 2) : (q < 0.82 ? 0 : q < 0.94 ? 1 : 2);
       M.dots.push({ x, y, rr: 0.24 + r() * 0.14, kind, n: r(), u });
       if (r() < 0.1) M.phones.push({ x, y, ph: r() * 6.28, sp: 1.5 + r() * 2.5, id: M.phones.length });
     }
@@ -516,7 +526,7 @@ function _crowdModel() {
 function drawCrowdStatic() {
   if (!showBoards) return;
   const M = _crowdModel(), sc = T.sc, L = T.L, Wp = T.Wp, { x0, x1, y0, y1 } = M.rect;
-  const home = D.colors['1'] || '#4682b4', away = D.colors['2'] || '#cd5c5c';
+  const home = _liftDark(D.colors['1'] || '#4682b4'), away = _liftDark(D.colors['2'] || '#cd5c5c');
   // dark stand behind the dots, in the same four regions
   const [ax, ay] = tc(-x1, y1), [bx, by] = tc(x1, -y1), [cx, cy] = tc(-x0, y0), [dx, dy] = tc(x0, -y0);
   ctx.fillStyle = '#0c0514'; ctx.fillRect(ax, ay, bx - ax, by - ay);
@@ -524,9 +534,9 @@ function drawCrowdStatic() {
   const neutral = ['#d8d8e0', '#2b2b36', '#8a8a99', '#f2f2f2'];
   const rad = (m) => Math.max(0.9, m * sc);
   for (const d of M.dots) {
-    const team = d.x > x0 && Math.abs(d.y) < y0 ? away : home;
-    let col = d.kind === 0 ? team : d.kind === 1 ? _mix(team, '#ffffff', 0.55) : neutral[Math.floor(d.n * neutral.length)];
-    col = _mix(col.startsWith('#') ? col : _mix(col, '#000000', 0), '#000000', 0.5 * (1 - d.u));   // darker toward the boards, lit toward the back
+    const isAway = d.x > x0 && Math.abs(d.y) < y0, team = isAway ? away : home, second = teamColour2(isAway ? 2 : 1) && _liftDark(teamColour2(isAway ? 2 : 1));   // kit colours; the second kit colour when one is set
+    let col = d.kind === 0 ? team : d.kind === 1 ? (second || _mix(team, '#ffffff', 0.4)) : neutral[Math.floor(d.n * neutral.length)];
+    col = _mix(col, '#000000', 0.2 * (1 - d.u));   // darker toward the boards, lit toward the back
     const [px, py] = tc(d.x, d.y);
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, rad(d.rr), 0, 6.2832); ctx.fill();
   }
@@ -539,17 +549,36 @@ function drawCrowdStatic() {
     for (const x of xx) { const [p, q] = tc(x, y0), [, q2] = tc(x, -y0); ctx.moveTo(p, q); ctx.lineTo(p, q2); }
     ctx.stroke();
   }
+  drawBarrier();
+}
+// A low concrete wall all the way round behind the boards (static, so cached with the crowd).
+function drawBarrier() {
+  const L = T.L, Wp = T.Wp, sc = T.sc, vb = AD_BAND_IN + AD_BOARD_H, vw = vb + 0.05, wt = 0.35;
+  const ring = (v0, v1, fill) => {                                   // the band between two rectangles v0 and v1 metres out from the pitch edge
+    const [ox0, oy0] = tc(-(L / 2 + v1), Wp / 2 + v1), [ox1, oy1] = tc(L / 2 + v1, -(Wp / 2 + v1));
+    const [ix0, iy0] = tc(-(L / 2 + v0), Wp / 2 + v0), [ix1, iy1] = tc(L / 2 + v0, -(Wp / 2 + v0));
+    ctx.beginPath(); ctx.rect(ox0, oy0, ox1 - ox0, oy1 - oy0); ctx.rect(ix0, iy0, ix1 - ix0, iy1 - iy0);
+    ctx.fillStyle = fill; ctx.fill('evenodd');
+  };
+  ring(vb, vw, 'rgba(0,0,0,0.55)');                                  // shadow where the wall meets the boards
+  ring(vw, vw + wt, '#8d8a99');                                      // wall
+  ring(vw + wt - 0.12, vw + wt, '#d4d0de');                          // capping edge
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.beginPath();   // expansion joints every 3 m
+  for (let x = -Math.floor(L / 6) * 3; x <= L / 2; x += 3) for (const sg of [1, -1]) { const [a, b] = tc(x, sg * (Wp / 2 + vw)), [, d] = tc(x, sg * (Wp / 2 + vw + wt)); ctx.moveTo(a, b); ctx.lineTo(a, d); }
+  for (let y = -Math.floor(Wp / 6) * 3; y <= Wp / 2; y += 3) for (const sg of [1, -1]) { const [a, b] = tc(sg * (L / 2 + vw), y), [c2] = tc(sg * (L / 2 + vw + wt), y); ctx.moveTo(a, b); ctx.lineTo(c2, b); }
+  ctx.stroke();
 }
 function drawCrowdSmoke(fi) {                                       // behind the boards
   if (!showBoards) return;
   const M = _crowdModel(), sc = T.sc, t = fi / BASE_FPS, { x0, x1, y0 } = M.rect;
-  const home = D.colors['1'] || '#4682b4', away = D.colors['2'] || '#cd5c5c';
+  const away = _liftDark(D.colors['2'] || '#cd5c5c');
   // smoke and flares in the away end, clipped to the stand behind the boards
   const [ca, cb] = tc(T.L / 2 + AD_BAND_IN, y0), [cc, cd] = tc(x1, -y0);
   ctx.save(); ctx.beginPath(); ctx.rect(ca, cb, cc - ca, cd - cb); ctx.clip();
+  const [sr, sg, sb] = _lighten(away, 0.35);                          // smoke takes the away kit colour
   for (const s of M.smoke) {
     const [px, py] = tc(s.x + Math.sin(t * 0.15 + s.ph) * s.dx, s.y + Math.cos(t * 0.11 + s.ph) * 0.5), r = s.rad * sc, a = 0.2 + 0.08 * Math.sin(t * 0.4 + s.ph);
-    const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, 'rgba(235,150,140,' + a + ')'); g.addColorStop(1, 'rgba(235,150,140,0)');
+    const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + a + ')'); g.addColorStop(1, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
     ctx.fillStyle = g; ctx.fillRect(px - r, py - r, 2 * r, 2 * r);
   }
   ctx.restore();
@@ -557,10 +586,12 @@ function drawCrowdSmoke(fi) {                                       // behind th
 function drawCrowdLights(fi) {                                      // drawn over the boards so no glow is cut off
   if (!showBoards) return;
   const M = _crowdModel(), sc = T.sc, t = fi / BASE_FPS;
+  const awayL = _liftDark(D.colors['2'] || '#cd5c5c'), fCol = _rgb(awayL), fMid = _lighten(awayL, 0.25), fHot = _lighten(awayL, 0.8);   // flares burn in the away team's primary colour
+  const rgb = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
   ctx.save(); ctx.globalCompositeOperation = 'screen';
   for (const f of M.flares) {
     const [px, py] = tc(f.x, f.y), fl = 0.75 + 0.25 * Math.sin(t * 9 + f.ph) * Math.sin(t * 3.7 + f.ph * 2), r = (1.3 + (f.hot ? 0.6 : 0)) * sc * fl;
-    const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, f.hot ? 'rgba(255,230,190,0.95)' : 'rgba(255,90,70,0.9)'); g.addColorStop(0.3, 'rgba(255,60,40,0.45)'); g.addColorStop(1, 'rgba(255,40,20,0)');
+    const g = ctx.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, f.hot ? rgb(fHot, 0.95) : rgb(fMid, 0.9)); g.addColorStop(0.3, rgb(fCol, 0.45)); g.addColorStop(1, rgb(fCol, 0));
     ctx.fillStyle = g; ctx.fillRect(px - r, py - r, 2 * r, 2 * r);
   }
   // phone lights: a steady glow that twinkles, with the odd camera flash
@@ -580,7 +611,7 @@ function drawCrowdLights(fi) {                                      // drawn ove
 let _pitchLayer = null, _pitchKey = '';
 function drawPitch(W, H) {
   const key = [canvas.width, canvas.height, DPR, T.ox, T.oy, T.sc, T.top, T.head, T.foot, T.barW, T.L, T.Wp,
-    _isExporting() ? 1 : 0, logoReady() ? 1 : 0, texReady() ? 1 : 0, tileCss(0), tileCss(1), BAR_COLOUR, showBoards ? 1 : 0, MARGIN, D.colors['1'], D.colors['2']].join('|');
+    _isExporting() ? 1 : 0, logoReady() ? 1 : 0, texReady() ? 1 : 0, tileCss(0), tileCss(1), BAR_COLOUR, showBoards ? 1 : 0, MARGIN, D.colors['1'], D.colors['2'], teamColour2(1), teamColour2(2)].join('|');
   if (!_pitchLayer) _pitchLayer = document.createElement('canvas');
   if (key !== _pitchKey || _pitchLayer.width !== canvas.width || _pitchLayer.height !== canvas.height) {
     _pitchLayer.width = canvas.width; _pitchLayer.height = canvas.height;
@@ -751,6 +782,27 @@ function bsearch(arr, fi) {
     else hi = mid - 1;
   }
   return -1;
+}
+
+// Cached number sprites for the player labels (see the label code in drawPlayers): keyed by text, size and colours.
+const _lblCache = new Map();
+function _labelSprite(label, fontSize, fillCol, strokeCol, lw) {
+  const fs = Math.round(fontSize * 4) / 4, key = label + '|' + fs + '|' + fillCol + '|' + strokeCol + '|' + DPR;
+  let e = _lblCache.get(key);
+  if (e) return e;
+  const font = '700 ' + fs + 'px ' + FONT_SANS, pad = Math.ceil(lw / 2) + 2;
+  const m = document.createElement('canvas').getContext('2d'); m.font = font;
+  const w = Math.ceil(m.measureText(label).width) + 2 * pad, h = Math.ceil(fs * 1.3) + 2 * pad;
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * DPR); c.height = Math.ceil(h * DPR);
+  const g = c.getContext('2d'); g.scale(DPR, DPR);
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+  const x = w / 2, y = pad + fs;
+  if (strokeCol) { g.strokeStyle = strokeCol; g.lineWidth = lw; g.strokeText(label, x, y); }
+  g.fillStyle = fillCol; g.fillText(label, x, y);
+  e = { c, w, h, ox: x, oy: y };
+  if (_lblCache.size > 400) _lblCache.clear();
+  _lblCache.set(key, e);
+  return e;
 }
 
 function getPos(entity, srcId, fi) {
@@ -1087,31 +1139,15 @@ function drawEntities(fi, pass) {
         // Digits sit on the baseline and are about 0.72 em tall. The 'middle' baseline is the em box's middle, which
         // puts the digits' visual centre about 0.1 em too high, so centre them from the alphabetic baseline instead.
         const textY    = labelY + fontSize * 0.36;
-        // save/restore isolates all text state so nothing bleeds into subsequent draws
-        ctx.save();
-        ctx.setLineDash([]);
-        ctx.font         = '700 ' + fontSize + 'px ' + FONT_SANS;
-        ctx.textAlign    = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ctx.lineJoin     = 'round';
-        if (fill && light1 !== light2) {
-          // Two-colour kit with one light and one dark colour: white number with a dark outline, readable on both halves
-          ctx.fillStyle   = '#ffffff';
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-          ctx.lineWidth   = Math.max(2, fontSize * 0.28);
-          ctx.strokeText(label, cx, textY);
-        } else if (fill) {
-          // Number inside a filled player: same tone as the player's outline (black on light kits, white on dark), no text outline
-          ctx.fillStyle = light1 ? '#000000' : '#ffffff';
-        } else {
-          // Outline-only player: the number sits beside the ring on the grass, so it keeps its dark text outline
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-          ctx.lineWidth   = Math.max(2, fontSize * 0.28);
-          ctx.strokeText(label, cx, textY);
-          ctx.fillStyle   = teamColor;
-        }
-        ctx.fillText(label, cx, textY);
-        ctx.restore();
+        // Canvas text snaps to whole device pixels while the disc is anti-aliased at fractional positions, so a
+        // number drawn with fillText visibly steps against its disc. Draw it from a cached sprite instead:
+        // drawImage honours fractional positions, so the number glides with the disc.
+        let lblFill, lblStroke = null, lblLw = 0;
+        if (fill && light1 !== light2) { lblFill = '#ffffff'; lblStroke = 'rgba(0,0,0,0.85)'; lblLw = Math.max(2, fontSize * 0.28); }   // two-tone kit: white with a dark outline
+        else if (fill) lblFill = light1 ? '#000000' : '#ffffff';                                                                          // inside a filled player
+        else { lblFill = teamColor; lblStroke = 'rgba(0,0,0,0.85)'; lblLw = Math.max(2, fontSize * 0.28); }                                 // outline-only player: beside the ring
+        const spr = _labelSprite(label, fontSize, lblFill, lblStroke, lblLw);
+        ctx.drawImage(spr.c, cx - spr.ox, textY - spr.oy, spr.w, spr.h);
       }
     }
   }
@@ -1298,6 +1334,10 @@ function formatRunType(s) {
 }
 
 // ── Info window helpers: team-colour jersey discs, Yes/No badges ──
+// Per-frame panels call these: the DOM is touched only when the content actually changed (a panel that rebuilt its HTML every frame
+// restarted hover states, selections and layout 25 times a second).
+function _setHtml(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
+function _setText(el, txt) { txt = String(txt); if (el._t !== txt) { el._t = txt; el.textContent = txt; } }
 function _esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
 function _teamCol(g) { return (D.colors && D.colors[g]) || '#888888'; }
 // Jersey disc as drawn on the pitch: two-colour teams split left/right, the same soft 3D shading, the same outline
@@ -1342,14 +1382,14 @@ function _teamDot(g) { return ''; }   // team column is plain text (the jersey d
 function _edge(g) { return _edgeBg(g); }
 
 function _clearPhasePanel() {
-  phaseTitleEl.textContent   = '—';
-  phaseTeamVal.innerHTML     = '';
-  phaseInitVal.innerHTML     = '';
-  phaseFirstVal.innerHTML    = '';
-  phasePassesVal.textContent = '';
-  phaseGoalVal.innerHTML     = '';
-  phaseShotsVal.innerHTML    = '';
-  phaseQualList.innerHTML    = '';
+  _setText(phaseTitleEl, '—');
+  _setHtml(phaseTeamVal, '');
+  _setHtml(phaseInitVal, '');
+  _setHtml(phaseFirstVal, '');
+  _setText(phasePassesVal, '');
+  _setHtml(phaseGoalVal, '');
+  _setHtml(phaseShotsVal, '');
+  _setHtml(phaseQualList, '');
 }
 
 function updatePhaseOverlay(fi) {
@@ -1373,49 +1413,24 @@ function updatePhaseOverlay(fi) {
   const ph = ps[idx];
 
   const pg = ph.possG;
-  phaseTitleEl.textContent   = ph.l;
-  phaseTeamVal.innerHTML     = pg ? '<span class="pl">' + _disc(pg, '').replace('class="dsc"', 'class="dsc dot"') + _esc(_teamName(pg)) + '</span>' : '';
-  phaseInitVal.innerHTML     = _playerCell(pg, ph.initJ, ph.init);
-  phaseFirstVal.innerHTML    = _playerCell(pg, _jerseyByName(pg, ph.first), ph.first);
-  phasePassesVal.textContent = ph.passes || '';
-  phaseGoalVal.innerHTML     = _yesNo(ph.goal);
-  phaseShotsVal.innerHTML    = _yesNo(ph.shots);
+  _setText(phaseTitleEl, ph.l);
+  _setHtml(phaseTeamVal, pg ? '<span class="pl">' + _disc(pg, '').replace('class="dsc"', 'class="dsc dot"') + _esc(_teamName(pg)) + '</span>' : '');
+  _setHtml(phaseInitVal, _playerCell(pg, ph.initJ, ph.init));
+  _setHtml(phaseFirstVal, _playerCell(pg, _jerseyByName(pg, ph.first), ph.first));
+  _setText(phasePassesVal, ph.passes || '');
+  _setHtml(phaseGoalVal, _yesNo(ph.goal));
+  _setHtml(phaseShotsVal, _yesNo(ph.shots));
 
-  phaseQualList.innerHTML = '';
-
+  const badges = [];
   const fp = ph.fp || [];
-  for (let i = 0; i < fp.length; i++) {
-    if (fp[i].s <= t && fp[i].e >= t) {
-      const b = document.createElement('span');
-      b.className = 'phase-badge';
-      b.textContent = 'Fast Passing';
-      phaseQualList.appendChild(b);
-      break;
-    }
-  }
-
+  for (let i = 0; i < fp.length; i++) if (fp[i].s <= t && fp[i].e >= t) { badges.push('Fast Passing'); break; }
   const dp = ph.dp || [];
-  for (let i = 0; i < dp.length; i++) {
-    if (dp[i].s <= t && dp[i].e >= t) {
-      const b = document.createElement('span');
-      b.className = 'phase-badge';
-      b.textContent = 'Direct Passing';
-      phaseQualList.appendChild(b);
-      break;
-    }
-  }
-
+  for (let i = 0; i < dp.length; i++) if (dp[i].s <= t && dp[i].e >= t) { badges.push('Direct Passing'); break; }
   const ol = ph.ol || [];
   for (let i = 0; i < ol.length; i++) {
-    if (ol[i].s <= t && ol[i].e >= t) {
-      const b = document.createElement('span');
-      b.className = 'phase-badge';
-      b.textContent = (ol[i].att || '?') + ' vs ' + (ol[i].def || '?') +
-                      (ol[i].t ? ' ' + ol[i].t : '') + ' Overload';
-      phaseQualList.appendChild(b);
-      break;
-    }
+    if (ol[i].s <= t && ol[i].e >= t) { badges.push((ol[i].att || '?') + ' vs ' + (ol[i].def || '?') + (ol[i].t ? ' ' + ol[i].t : '') + ' Overload'); break; }
   }
+  _setHtml(phaseQualList, badges.map(x => '<span class="phase-badge">' + _esc(x) + '</span>').join(''));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1429,17 +1444,16 @@ function updateRunsPanel(fi) {
   const rs = (D.runs && D.runs[period]) || [];
   const active = rs.filter(r => r.s <= t && r.e >= t);
 
-  runsListEl.innerHTML = '';
   const cnt = document.getElementById('runs-count');
-  cnt.textContent = active.length ? active.length + ' active' : 'none now';
+  _setText(cnt, active.length ? active.length + ' active' : 'none now');
   cnt.parentNode.classList.toggle('idle', !active.length);
   if (active.length === 0) {
-    runsListEl.innerHTML = '<table class="mt"><thead><tr><th>Player</th><th>Label</th><th>Type</th></tr></thead><tbody><tr class="empt-row"><td colspan="3">No active runs at this moment</td></tr></tbody></table>';
+    _setHtml(runsListEl, '<table class="mt"><thead><tr><th>Player</th><th>Label</th><th>Type</th></tr></thead><tbody><tr class="empt-row"><td colspan="3">No active runs at this moment</td></tr></tbody></table>');
     return;
   }
-  runsListEl.innerHTML = '<table class="mt"><thead><tr><th>Player</th><th>Label</th><th>Type</th></tr></thead><tbody>' +
+  _setHtml(runsListEl, '<table class="mt"><thead><tr><th>Player</th><th>Label</th><th>Type</th></tr></thead><tbody>' +
     active.map(r => '<tr><td style="' + _edge(r.g) + '">' + (_playerCell(r.g, r.j, r.player) || '') + '</td><td>' + _esc(formatRunLabel(r.label)) +
-                    '</td><td>' + _esc(formatRunType(r.type)) + '</td></tr>').join('') + '</tbody></table>';
+                    '</td><td>' + _esc(formatRunType(r.type)) + '</td></tr>').join('') + '</tbody></table>');
 }
 
 // Phases toggle button
@@ -1726,23 +1740,22 @@ function updatePressurePanel(fi) {
   if (!showPressures || !_hasPressures) return;
   const period = D.meta.period[fi];
   const t = D.meta.time[fi];
-  pressureListEl.innerHTML = '';
   const active = D.pressures.filter(pr => pr.p === period && Math.abs(t - pr.t) <= 1.0);
   const cnt = document.getElementById('pressure-count');
-  cnt.textContent = active.length ? active.length + ' active' : 'none now';
+  _setText(cnt, active.length ? active.length + ' active' : 'none now');
   cnt.parentNode.classList.toggle('idle', !active.length);
   if (active.length === 0) {
-    pressureListEl.innerHTML = '<table class="mt"><thead><tr><th>Under pressure</th><th>Pressuring</th><th>Intensity</th></tr></thead><tbody><tr class="empt-row"><td colspan="3">No pressure at this moment</td></tr></tbody></table>';
+    _setHtml(pressureListEl, '<table class="mt"><thead><tr><th>Under pressure</th><th>Pressuring</th><th>Intensity</th></tr></thead><tbody><tr class="empt-row"><td colspan="3">No pressure at this moment</td></tr></tbody></table>');
     return;
   }
-  pressureListEl.innerHTML = '<table class="mt"><thead><tr><th>Under pressure</th><th>Pressuring</th><th>Intensity</th></tr></thead><tbody>' +
+  _setHtml(pressureListEl, '<table class="mt"><thead><tr><th>Under pressure</th><th>Pressuring</th><th>Intensity</th></tr></thead><tbody>' +
     active.map(pr => {
       const recvName = (D.lineup && D.lineup[pr.rg + ':' + pr.rj]) || ('#' + pr.rj);
       const pressors = pr.prs.map(p => _playerCell(p.g, p.j, (D.lineup && D.lineup[p.g + ':' + p.j]) || ('#' + p.j))).join(' ');
       const intensity = pr.pr ? pr.pr.charAt(0).toUpperCase() + pr.pr.slice(1) : '';
       return '<tr><td style="' + _edge(pr.rg) + '">' + _playerCell(pr.rg, pr.rj, recvName) + '</td><td style="white-space:normal">' + pressors +
              '</td><td>' + (intensity ? '<span class="yes">' + _esc(intensity) + '</span>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table>';
+    }).join('') + '</tbody></table>');
 }
 
 // ── Pressure-aware tooltip helper ────────────────────────────────────────────
@@ -1892,7 +1905,7 @@ function updateDCPanel(fi) {
   if (!showDefCompactness || !_hasPhases) return;
   const ph = _findActivePhase(fi);
   const bar = document.getElementById('dc-bar'), team = document.getElementById('dc-team');
-  const reset = () => { dcLabelVal.textContent = '\u2014'; dcAdcVal.textContent = '\u2014'; bar.style.width = '0'; team.innerHTML = ''; };
+  const reset = () => { _setText(dcLabelVal, '\u2014'); _setText(dcAdcVal, '\u2014'); bar.style.width = '0'; _setHtml(team, ''); };
   if (!ph) { reset(); return; }
 
   const t = D.meta.time[fi];
@@ -1907,11 +1920,11 @@ function updateDCPanel(fi) {
     }
   }
   const dg = ph.possG ? (ph.possG === 1 ? 2 : 1) : 0;                  // the defending team is the one not in possession
-  dcLabelVal.textContent = dcLabel;
-  dcAdcVal.textContent   = dcAdc;
+  _setText(dcLabelVal, dcLabel);
+  _setText(dcAdcVal, dcAdc);
   bar.style.width = (_dcMax > 0 && adcNum ? Math.min(100, adcNum / _dcMax * 100) : 0) + '%';
   bar.style.background = dg ? 'linear-gradient(90deg, rgba(255,255,255,.25), ' + _teamCol(dg) + ')' : '';
-  team.innerHTML = dg ? '<span class="pl">' + _disc(dg, '').replace('class="dsc"', 'class="dsc dot"') + _esc(_teamName(dg)) + '</span>' : '';
+  _setHtml(team, dg ? '<span class="pl">' + _disc(dg, '').replace('class="dsc"', 'class="dsc dot"') + _esc(_teamName(dg)) + '</span>' : '');
 }
 
 // Def Compactness toggle button
@@ -2637,9 +2650,11 @@ function drawTails(fi) {
     const baseR      = 0.7;
 
     // Clamp run entities' trail to their run start frame
-    const startFi = (isRunEntity && runEntityStartFi.has(eKey))
+    let startFi = (isRunEntity && runEntityStartFi.has(eKey))
       ? Math.max(globalStartFi, runEntityStartFi.get(eKey))
       : globalStartFi;
+    if (isBall) startFi = Math.max(startFi, fi - 40);                // the ball's comet stays short
+    while (startFi < fi && D.meta.period[startFi] !== D.meta.period[fi]) startFi++;   // never join the end of one half to the start of the next
     const steps = fi - startFi;
     if (steps <= 0) continue;
 
@@ -2652,32 +2667,29 @@ function drawTails(fi) {
       const srcAlpha = style ? style.alpha : src.alpha;
       const srcFill = style ? style.fill : src.fill;
 
-      const dotR = baseR * sc;
-
-      for (let k = 0; k < steps; k++) {
-        const pastFi = startFi + k;
-        const pos = getPos(entity, src.id, pastFi);
-        if (!pos) continue;
-
-        const t = (k + 1) / steps;
-        const alpha = t * t * srcAlpha * 0.6 * alphaScale;
-        const tailR = dotR * (0.25 + 0.55 * t);
-
-        const [cx, cy] = tc(pos[0], pos[1]);
-        ctx.globalAlpha = alpha;
-        ctx.setLineDash([]);
+      // One tapered ribbon per player: thin and faint at the old end, wide and solid at the player. Segments are drawn in a few groups
+      // (each with its own width and alpha) rather than one dot per frame, so it stays smooth and cheap even for long tails.
+      const maxW = (isBall ? 0.3 : baseR) * sc, minW = Math.max(1.5, 0.18 * sc);
+      const outline = !srcFill && !isBall;                           // outline sources draw a thinner ribbon
+      const groups = Math.min(steps, 120), per = steps / groups;
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'round'; ctx.strokeStyle = isBall ? '#ffffff' : teamColor;
+      ctx.setLineDash([]);
+      for (let gi = 0; gi < groups; gi++) {
+        const k0 = startFi + Math.floor(gi * per), k1 = startFi + Math.floor((gi + 1) * per);       // frames k0..k1 (k1 joins the next group)
+        const t = (gi + 1) / groups;
+        ctx.globalAlpha = (0.5 + 0.5 * t) * 0.85 * srcAlpha * alphaScale;
+        ctx.lineWidth = (minW + (maxW - minW) * t) * (outline ? 0.5 : 1);
         ctx.beginPath();
-        ctx.arc(cx, cy, tailR, 0, 2 * Math.PI);
-
-        if (srcFill) {
-          ctx.fillStyle = teamColor;
-          ctx.fill();
-        } else {
-          ctx.strokeStyle = teamColor;
-          ctx.lineWidth = Math.max(1, sc * 0.1);
-          ctx.stroke();
+        let pen = false;
+        for (let f = k0; f <= Math.min(k1, fi); f++) {
+          const pos = getPos(entity, src.id, f);
+          if (!pos) { pen = false; continue; }
+          const [cx, cy] = tc(pos[0], pos[1]);
+          if (pen) ctx.lineTo(cx, cy); else { ctx.moveTo(cx, cy); pen = true; }
         }
+        ctx.stroke();
       }
+      ctx.setLineDash([]);
     }
   }
 
@@ -2917,10 +2929,23 @@ function nextBallFrame(fi) {
   return best;
 }
 
-// The "Skip to next in play" pill: only shown while the ball is out of play and there is a later in-play frame.
+// The "Skip to next in play" pill in the play bar. It is always there (so the bar never changes size) and has three states:
+//   live: the ball is tracked, green "In play"; out: the ball is out and there is a later in-play frame, orange "Next in play" (clickable);
+//   end: the ball is out and nothing follows (end of a half or match), pink "Ball out". Hidden only when the data has no ball at all.
 const skipBtn = document.getElementById('btn-skip-out');
+const _SKIP_UI = {
+  live: { txt: 'In play', title: 'The ball is in play' },
+  out:  { txt: 'Next in play', title: 'Skip to next in play (N)' },
+  end:  { txt: 'Ball out', title: 'The ball is out of play and nothing follows' },
+};
 function updateSkipButton(fi) {
-  skipBtn.hidden = !(_ballEntity && !ballTracked(fi) && nextBallFrame(fi) >= 0);
+  if (!_ballEntity) { skipBtn.hidden = true; return; }
+  const st = ballTracked(fi) ? 'live' : (nextBallFrame(fi) >= 0 ? 'out' : 'end');
+  if (skipBtn.dataset.state === st && !skipBtn.hidden) return;        // change the DOM only when the state changes
+  skipBtn.hidden = false; skipBtn.dataset.state = st;
+  skipBtn.querySelector('.sk-txt').textContent = _SKIP_UI[st].txt;
+  skipBtn.title = _SKIP_UI[st].title;
+  skipBtn.setAttribute('aria-disabled', st === 'out' ? 'false' : 'true');
 }
 // Skipping lands a little before play resumes, so the viewer sees the restart (throw-in, kick-off...) happen.
 const SKIP_LEAD_SECONDS = 1;
@@ -2932,10 +2957,12 @@ function skipTargetFrame(fi) {
   while (target - 1 > fi && D.meta.period[target - 1] === period && D.meta.time[target - 1] >= tNext - SKIP_LEAD_SECONDS) target--;
   return target;                                          // never earlier than the frame after the current one
 }
-skipBtn.addEventListener('click', () => {
+function skipToNextPlay() {
+  if (skipBtn.dataset.state !== 'out') return;                         // only while the ball is out and play resumes later
   const target = skipTargetFrame(currentFi);
   if (target >= 0) render(target);
-});
+}
+skipBtn.addEventListener('click', skipToNextPlay);
 
 // True while a video is being made (the export buttons are disabled then).
 function _isExporting() {
@@ -4113,11 +4140,14 @@ buildAppearanceControls();
 (function () {                                                       // Appearance > "Advertising boards": on adds board space round the pitch, off gives it back to the pitch
   const fxb = document.getElementById('btn-fx');
   if (fxb) {
-    const sync = () => { fxb.classList.toggle('on', showBoards); fxb.setAttribute('aria-pressed', showBoards ? 'true' : 'false'); };
+    const sync = () => {
+      fxb.classList.toggle('on', showBoards); fxb.setAttribute('aria-pressed', showBoards ? 'true' : 'false');
+      fxb.title = 'Stadium effects (' + (showBoards ? 'on' : 'off') + '): board light, LED grid, flares and phone lights. Click to turn ' + (showBoards ? 'off' : 'on') + '.';
+      const st = fxb.querySelector('.fx-state'); if (st) st.textContent = showBoards ? 'On' : 'Off';
+    };
     sync();
     fxb.addEventListener('click', () => {
       showBoards = !showBoards; MARGIN = showBoards ? MARGIN_BOARDS : MARGIN_PLAIN;
-      try { localStorage.setItem('opta-fx2', showBoards ? 'on' : 'off'); } catch (e) { /* storage unavailable */ }
       sync(); _pitchKey = ''; resizeCanvas();
     });
   }
@@ -4165,7 +4195,7 @@ _helpEl.id = 'kbd-help'; _helpEl.hidden = true; _helpEl.setAttribute('role', 'di
 const _kc = (...k) => k.map(x => '<kbd>' + x + '</kbd>').join('');
 _helpEl.innerHTML = '<h4>Keyboard shortcuts</h4>' + [
   ['Play / pause', _kc('Space')], ['Step one frame', _kc('\u2190', '\u2192')], ['Step one second', _kc('Shift', '\u2190', '\u2192')],
-  ['Previous / next key moment', _kc('[', ']')], ['Start / end of match', _kc('Home', 'End')], ['Show or hide this list', _kc('?')],
+  ['Previous / next key moment', _kc('[', ']')], ['Skip to next in play (ball out)', _kc('N')], ['Start / end of match', _kc('Home', 'End')], ['Show or hide this list', _kc('?')],
 ].map(r => '<div class="kr"><span>' + r[0] + '</span><span>' + r[1] + '</span></div>').join('');
 document.body.appendChild(_helpEl);
 const _kbdBtn = document.getElementById('btn-kbd'), _kbdWrap = document.getElementById('kbd-wrap');
@@ -4205,6 +4235,7 @@ document.addEventListener('keydown', (e) => {
     const d = (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? BASE_FPS : 1);
     stopPlayback(); render(Math.max(0, Math.min(TOTAL_FRAMES - 1, currentFi + d))); e.preventDefault();
   } else if (k === '[' || k === ']') { _jumpKeyMoment(k === ']' ? 1 : -1); e.preventDefault(); }
+  else if (k === 'n' || k === 'N') { if (skipBtn.dataset.state === 'out') { skipToNextPlay(); e.preventDefault(); } }
   else if (k === 'Home') { stopPlayback(); render(0); e.preventDefault(); }
   else if (k === 'End') { stopPlayback(); render(TOTAL_FRAMES - 1); e.preventDefault(); }
 });
@@ -4420,10 +4451,13 @@ function _closeAllBottomPanels() {
       return true;
     });
 
-    tbody.innerHTML = '';
     activeRow = null;
+    tbody.innerHTML = '';
+    filtered.forEach(x => tbody.appendChild(buildRow(x)));
+  }
 
-    filtered.forEach(r => {
+  function buildRow(r) {
+    {
       const matchMin = String(Math.floor(r.s / 60) + (r.period - 1) * 45).padStart(2, '0');
       const matchSec = String(Math.floor(r.s % 60)).padStart(2, '0');
       const teamStr  = r.g === 1 ? (D.lineup && D.lineup['teamname_1'] || 'Home')
@@ -4449,8 +4483,8 @@ function _closeAllBottomPanels() {
         tr.classList.add('run-active');
         activeRow = tr;
       });
-      tbody.appendChild(tr);
-    });
+      return tr;
+    }
   }
 
   btnToggle.addEventListener('click', () => {
@@ -4551,10 +4585,13 @@ function _closeAllBottomPanels() {
       return true;
     });
 
-    tbody.innerHTML = '';
     activeRow = null;
+    tbody.innerHTML = '';
+    filtered.forEach(x => tbody.appendChild(buildRow(x)));
+  }
 
-    filtered.forEach(ph => {
+  function buildRow(ph) {
+    {
       const matchMin = String(Math.floor(ph.s / 60) + (ph.period - 1) * 45).padStart(2, '0');
       const matchSec = String(Math.floor(ph.s % 60)).padStart(2, '0');
       const teamStr  = ph.possG === 1 ? (D.lineup && D.lineup['teamname_1'] || 'Home')
@@ -4576,8 +4613,8 @@ function _closeAllBottomPanels() {
         tr.classList.add('ph-active');
         activeRow = tr;
       });
-      tbody.appendChild(tr);
-    });
+      return tr;
+    }
   }
 
   btnToggle.addEventListener('click', () => {
@@ -4646,6 +4683,7 @@ let _exportClips = null;        // set by the export code below: (clips, format,
   const fltPlayer = document.getElementById('flt-player');
   const fltQualifier = document.getElementById('flt-qualifier');
   const fltEid = document.getElementById('flt-eid');
+  const fltName = document.getElementById('flt-name');
 
   periods.forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = 'Period ' + p; fltPeriod.appendChild(o); });
   types.forEach(t   => { const o = document.createElement('option'); o.value = t; o.textContent = t; fltType.appendChild(o); });
@@ -4671,7 +4709,56 @@ let _exportClips = null;        // set by the export code below: (clips, format,
 
   [fltPeriod, fltType, fltTeam, fltPlayer, fltQualifier].forEach(s => s.addEventListener('change', renderTable));
   fltEid.addEventListener('input', renderTable);                      // search as you type
+  fltName.addEventListener('input', renderTable);
   document.addEventListener('kitchange', () => { if (tbody.children.length) renderTable(); });   // team colours changed
+
+  const _normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const _nameCache = new Map();
+  function _nameOf(e) {
+    if (e.jn === null || e.jn === undefined) return '';
+    const k = e.g + ':' + e.jn;
+    let v = _nameCache.get(k);
+    if (v === undefined) { v = _normName(D.lineup && D.lineup[k]); _nameCache.set(k, v); }
+    return v;
+  }
+
+  // ── Saved filters: name the current filter settings and bring them back later (kept in this browser only) ──
+  const FKEY = 'opta-saved-filters';
+  const fsSel = document.getElementById('flt-saved'), fsSave = document.getElementById('btn-flt-save'), fsDel = document.getElementById('btn-flt-del'),
+        fsClear = document.getElementById('btn-flt-clear'), fsBox = document.getElementById('flt-save-box'), fsName = document.getElementById('flt-save-name'),
+        fsOk = document.getElementById('btn-flt-save-ok');
+  const readSaved = () => { try { const v = JSON.parse(localStorage.getItem(FKEY) || '[]'); return Array.isArray(v) ? v.filter(x => x && typeof x.name === 'string' && x.f) : []; } catch (e) { return []; } };
+  const writeSaved = (arr) => { try { localStorage.setItem(FKEY, JSON.stringify(arr.slice(0, 40))); } catch (e) { /* storage unavailable */ } };
+  const currentFilter = () => ({ period: fltPeriod.value, type: fltType.value, team: fltTeam.value, player: fltPlayer.value, qual: fltQualifier.value, eid: fltEid.value.trim(), name: fltName.value.trim() });
+  const hasFilter = () => Object.values(currentFilter()).some(Boolean);
+  function applyFilter(f) {                      // a saved value that this match does not have (another player, say) is left blank
+    const set = (sel, v) => { sel.value = v || ''; if (sel.value !== (v || '')) sel.value = ''; };
+    set(fltPeriod, f.period); set(fltType, f.type); set(fltTeam, f.team); set(fltPlayer, f.player); set(fltQualifier, f.qual);
+    fltEid.value = f.eid || ''; fltName.value = f.name || '';
+    renderTable();
+  }
+  function fillSaved(selectName) {
+    const arr = readSaved();
+    fsSel.replaceChildren(new Option('Saved filters' + (arr.length ? ' (' + arr.length + ')' : ''), ''));
+    arr.forEach(x => fsSel.appendChild(new Option(x.name, x.name)));
+    fsSel.value = selectName && arr.some(x => x.name === selectName) ? selectName : '';
+    fsDel.disabled = !fsSel.value; fsSel.hidden = !arr.length; fsDel.hidden = !arr.length;
+  }
+  fsSel.addEventListener('change', () => {
+    const x = readSaved().find(y => y.name === fsSel.value);
+    fsDel.disabled = !x; if (x) applyFilter(x.f);
+  });
+  fsSave.addEventListener('click', () => { fsBox.hidden = !fsBox.hidden; if (!fsBox.hidden) { fsName.value = ''; fsName.focus(); } });
+  const doSave = () => {
+    const nm = fsName.value.trim().slice(0, 30); if (!nm || !hasFilter()) { fsName.focus(); return; }
+    const arr = readSaved().filter(x => x.name !== nm); arr.push({ name: nm, f: currentFilter() }); writeSaved(arr);
+    fsBox.hidden = true; fillSaved(nm);
+  };
+  fsOk.addEventListener('click', doSave);
+  fsName.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } else if (e.key === 'Escape') { fsBox.hidden = true; fsSave.focus(); } });
+  fsDel.addEventListener('click', () => { if (!fsSel.value) return; writeSaved(readSaved().filter(x => x.name !== fsSel.value)); fillSaved(''); });
+  fsClear.addEventListener('click', () => { applyFilter({}); fsSel.value = ''; fsDel.disabled = true; });
+  fillSaved('');
 
   function renderTable() {
     const fp  = fltPeriod.value;
@@ -4680,12 +4767,14 @@ let _exportClips = null;        // set by the export code below: (clips, format,
     const fpl = fltPlayer.value;
     const fq  = fltQualifier.value;
     const fe  = fltEid.value.trim();
+    const fn  = _normName(fltName.value);
 
     const filtered = D.events.filter(e => {
       if (fp  && e.p !== parseInt(fp,  10)) return false;
       if (ft  && e.t !== ft)                return false;
       if (fg  && e.ti !== parseInt(fg,  10)) return false;
       if (fe  && !String(e.eid ?? '').includes(fe)) return false;   // Event ID contains what was typed
+      if (fn  && !_nameOf(e).includes(fn)) return false;           // player name contains what was typed (any case or accent)
       if (fpl) {
         const parts = fpl.split(':').map(Number);
         if (e.g !== parts[0] || e.jn !== parts[1]) return false;
@@ -4697,12 +4786,15 @@ let _exportClips = null;        // set by the export code below: (clips, format,
       return true;
     });
 
-    tbody.innerHTML = '';
     activeRow = null;
     shown = filtered;
     syncSelection();
+    tbody.innerHTML = '';
+    filtered.forEach(x => tbody.appendChild(buildRow(x)));
+  }
 
-    filtered.forEach(ev => {
+  function buildRow(ev) {
+    {
       const pStart  = D.periodStartTimes[String(ev.p)] || 0;
       const relSec  = Math.max(0, D.meta.time[ev.fi] - pStart);
       const mm      = String(Math.floor(relSec / 60)).padStart(2, '0');
@@ -4717,7 +4809,7 @@ let _exportClips = null;        // set by the export code below: (clips, format,
       const tr = document.createElement('tr');
       const eventIdStr = ev.eid !== null && ev.eid !== undefined ? ev.eid : '—';
       const evJerseyStr = ev.jn !== null && ev.jn !== undefined ? ev.jn : '—';
-      tr.innerHTML = '<td class="ev-sel"><input type="checkbox" aria-label="Select event for clip export"' + (selected.has(ev) ? ' checked' : '') + '></td><td>P' + ev.p + '</td><td>' + mm + ':' + ss + '</td><td class="ev-cell"><img class="ev-ic" alt="" src="' + eventIconURL(ev) + '">' + ev.t + '</td><td>' + eventIdStr + '</td><td>' + (ev.ti !== null && ev.ti !== undefined ? '<span class="pl">' + _teamDot(ev.g) + teamStr + '</span>' : teamStr) + '</td><td>' + playerStr + '</td><td>' + (ev.ti !== null && ev.ti !== undefined && ev.jn !== null && ev.jn !== undefined ? _disc(ev.g, ev.jn) : evJerseyStr) + '</td><td>' + qualifiersStr + '</td>';
+      tr.innerHTML = '<td class="ev-sel"><input type="checkbox" aria-label="Select event for clip export"' + (selected.has(ev) ? ' checked' : '') + '></td><td>P' + ev.p + '</td><td>' + mm + ':' + ss + '</td><td class="ev-cell"><img class="ev-ic" alt="" src="' + eventIconURL(ev) + '">' + ev.t + '</td><td>' + eventIdStr + '</td><td>' + (ev.ti !== null && ev.ti !== undefined ? '<span class="pl">' + _teamDot(ev.g) + teamStr + '</span>' : teamStr) + '</td><td>' + playerStr + '</td><td>' + (ev.ti !== null && ev.ti !== undefined && ev.jn !== null && ev.jn !== undefined ? _disc(ev.g, ev.jn) : evJerseyStr) + '</td><td title="' + _esc(qualifiersStr) + '">' + _esc(qualifiersStr) + '</td>';
       if (ev.ti !== null && ev.ti !== undefined) tr.firstElementChild.style.cssText += ';' + _edgeBg(ev.g);
       const cb = tr.querySelector('input');
       cb.addEventListener('click', e => e.stopPropagation());
@@ -4729,8 +4821,8 @@ let _exportClips = null;        // set by the export code below: (clips, format,
         tr.classList.add('ev-active');
         activeRow = tr;
       });
-      tbody.appendChild(tr);
-    });
+      return tr;
+    }
   }
 
   // ── Clips from events: tick events, export one clip each (one second before the event) ──

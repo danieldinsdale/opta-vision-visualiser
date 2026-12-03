@@ -12,7 +12,7 @@
     <div id="bar-title"><h1 id="bar-name"></h1><div id="bar-sub"></div></div>
     <div id="bar-sources"><div id="source-toggles"></div></div>
     <span id="kbd-wrap"><button class="btn" id="btn-kbd" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="kbd-help" title="Keyboard shortcuts (?)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button></span>
-    <button class="btn" id="btn-fx" type="button" aria-pressed="true" title="Stadium effects: board light, LED grid, flares and phone lights"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Effects</button>
+    <button class="btn" id="btn-fx" type="button" aria-pressed="false" title="Stadium effects (off): board light, LED grid, flares and phone lights"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg>Effects <span class="fx-state">Off</span></button>
     <button class="btn" id="btn-export-open" aria-haspopup="dialog">Export clip</button>
   </header>
   <div id="match-title"></div>
@@ -21,7 +21,6 @@
       <div id="pitch-wrap">
         <canvas id="pc"></canvas>
         <div id="hover-tooltip"></div>
-        <button type="button" id="btn-skip-out" hidden aria-label="Skip to next in play"><em>BALL OUT</em><span>Skip to next in play</span><b aria-hidden="true">&#9656;&#9656;</b></button>
       </div>
     </div>
     <div id="right-col">
@@ -74,6 +73,7 @@
     <div class="ctrl-row">
       <button class="btn btn-secondary" id="btn-play">&#9654;</button>
       <button class="btn btn-secondary" id="btn-reset" title="Back to start">&#9198;</button>
+      <button type="button" class="btn" id="btn-skip-out" data-state="live" aria-disabled="true" title="The ball is in play"><span class="sk-dot" aria-hidden="true"></span><svg class="ic sk-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l8 7-8 7V5zm9 0l8 7-8 7V5z"/></svg><span class="sk-txt">In play</span></button>
       <div id="seek-wrap"><input type="range" id="frame-slider" min="0" max="0" value="0"><div id="seek-ev"></div></div>
       <div id="meta-display">P1 &nbsp;|&nbsp; 00:00</div>
       <div class="jump">
@@ -243,6 +243,12 @@
           <select class="ctrl-select" id="flt-player"><option value="">All Players</option></select>
           <select class="ctrl-select" id="flt-qualifier"><option value="">All Qualifiers</option></select>
           <input class="ctrl-select" id="flt-eid" type="search" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="24" placeholder="Search Event ID" aria-label="Search by Event ID">
+          <input class="ctrl-select" id="flt-name" type="search" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Search player name" aria-label="Search by player name">
+          <button class="btn btn-secondary" id="btn-flt-clear" type="button" style="padding:3px 10px;font-size:13px" title="Clear all filters">Clear</button>
+          <select class="ctrl-select" id="flt-saved" aria-label="Saved filters" hidden><option value="">Saved filters</option></select>
+          <button class="btn btn-secondary" id="btn-flt-save" type="button" style="padding:3px 10px;font-size:13px" title="Save the current filters under a name">Save filter</button>
+          <span id="flt-save-box" hidden><input class="ctrl-select" id="flt-save-name" maxlength="30" autocomplete="off" placeholder="Name this filter" aria-label="Name for the saved filter"> <button class="btn btn-primary" id="btn-flt-save-ok" type="button" style="padding:3px 10px;font-size:13px">Save</button></span>
+          <button class="btn btn-secondary" id="btn-flt-del" type="button" style="padding:3px 10px;font-size:13px" title="Delete the selected saved filter" disabled>Delete</button>
           <span id="ev-clips" class="ev-clips" title="Export one clip per ticked event, each starting one second before the event">
             <span id="ev-clips-n">0 selected</span>
             <select class="ctrl-select" id="ev-clip-len" aria-label="Clip length"><option value="6">6 s</option><option value="10" selected>10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option></select>
