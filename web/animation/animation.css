@@ -294,9 +294,23 @@ input[type=range] { accent-color: var(--ac) !important; }   /* !important: one s
 #btn-skip-out[hidden] { display: none; }
 /* Narrower play bar: the pill shrinks to a round icon (the words stay in its tooltip) so the seek bar keeps its room */
 #controls { container-type: inline-size; }
+#btn-skip-out { position: relative; }
+#btn-skip-out .sk-call { display: none; }
 @container (max-width: 1320px) {
   #btn-skip-out { width: 36px; }
   #btn-skip-out .sk-txt { display: none; }
+  /* The icon alone does not say what it does, so a callout pops up above it when the ball goes out (about 4 s, and on hover or focus) */
+  #btn-skip-out .sk-call {
+    display: block; position: absolute; left: -6px; bottom: calc(100% + 10px); z-index: 20; text-align: left; white-space: nowrap;
+    background: #fff; color: #16161d; border-radius: 10px; padding: 6px 10px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+    opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity 0.18s, transform 0.18s;
+  }
+  #btn-skip-out .sk-call:after { content: ""; position: absolute; top: 100%; left: 18px; border: 6px solid transparent; border-top-color: #fff; }
+  #btn-skip-out .sk-call b { display: block; font-size: 12px; font-weight: 700; }
+  #btn-skip-out .sk-call small { display: block; font-size: 10px; font-weight: 600; color: #6a5a8a; }
+  #btn-skip-out[data-state="out"].pop .sk-call,
+  #btn-skip-out[data-state="out"]:hover .sk-call,
+  #btn-skip-out[data-state="out"]:focus-visible .sk-call { opacity: 1; transform: none; }
 }
 
 
