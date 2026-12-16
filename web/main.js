@@ -67,8 +67,7 @@ function runWorker(inputs, options) {
       else { worker.terminate(); data.type === 'done' ? resolve(data) : reject(new Error(data.message)); }
     };
     worker.onerror = () => { worker.terminate(); reject(new Error('The data could not be processed in this browser.')); };
-    const transfer = Object.values(inputs).filter((v) => v instanceof Uint8Array).map((v) => v.buffer);
-    worker.postMessage({ inputs, options }, transfer);
+    worker.postMessage({ inputs, options });            // copied, not transferred: the staged files stay usable for a second load
   });
 }
 
@@ -76,6 +75,11 @@ async function loadMatch(inputs) {
   if (busy) return false;
   busy = true;
   setWarnings([]);
+  // Clear the match that is showing before the new one is read, so two matches are never held at once
+  window.OPTA_PAYLOAD = null;
+  els.frame.src = 'about:blank';
+  els.frame.hidden = true;
+  els.empty.hidden = false;
   try {
     const vodUrls = await readVodUrls({ matchUuid: '', periods: [1, 2] });
     const { payload, warnings } = await runWorker(inputs, { ...(await staticOptions()), vodUrls });
@@ -166,7 +170,9 @@ function describeFiles(files) {
 }
 
 // One state per panel. Newest files go first, so choosing a replacement file wins over an earlier one.
-function makePanel({ host, drop, input, autoLoad }) {
+// A package (any archive, or anything given to a panel with ``replace``) starts from scratch instead: files left over from an
+// earlier package must not mix with the new one.
+function makePanel({ host, drop, input, autoLoad, replace }) {
   const state = { staged: [], summary: null, chain: Promise.resolve() };
   async function run(fileList, role) {
     const files = [...fileList];
@@ -183,6 +189,8 @@ function makePanel({ host, drop, input, autoLoad }) {
         fresh.push({ name: role && !(c && c.role === role) ? FORCED_NAMES[role] : own, bytes: await bytesOf(f), size: f.size });
       }
       const names = new Set(fresh.map((f) => f.name));
+      const isPackage = replace || fresh.some((f) => { const c = classifyName(f.name); return c && c.role === 'archive'; });
+      if (isPackage) { state.staged = []; state.summary = null; }       // drop the earlier package's bytes before adding the new one
       state.staged = [...fresh, ...state.staged.filter((f) => !names.has(f.name))];
       const summary = summarise(await scanFiles(state.staged));
       state.summary = summary;
@@ -210,7 +218,7 @@ function makePanel({ host, drop, input, autoLoad }) {
   return state;
 }
 
-const pkgPanel = makePanel({ host: $('pkg-result'), drop: $('pkg-drop'), input: $('f-package'), autoLoad: true });
+const pkgPanel = makePanel({ host: $('pkg-result'), drop: $('pkg-drop'), input: $('f-package'), autoLoad: true, replace: true });
 const ownPanel = makePanel({ host: $('own-result'), drop: $('own-drop'), input: $('f-own'), autoLoad: false });
 ownPanel.onChange = (summary) => { els.loadBtn.disabled = !(summary && summary.ready); };
 // The individual pickers feed the same staging, so the checklist and the load button stay in step

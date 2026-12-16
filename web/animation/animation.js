@@ -2938,11 +2938,14 @@ const _SKIP_UI = {
   out:  { txt: 'Next in play', title: 'Skip to next in play (N)' },
   end:  { txt: 'Ball out', title: 'The ball is out of play and nothing follows' },
 };
+let _skipPopTimer = 0;
 function updateSkipButton(fi) {
   if (!_ballEntity) { skipBtn.hidden = true; return; }
   const st = ballTracked(fi) ? 'live' : (nextBallFrame(fi) >= 0 ? 'out' : 'end');
   if (skipBtn.dataset.state === st && !skipBtn.hidden) return;        // change the DOM only when the state changes
   skipBtn.hidden = false; skipBtn.dataset.state = st;
+  clearTimeout(_skipPopTimer); skipBtn.classList.remove('pop');
+  if (st === 'out') { skipBtn.classList.add('pop'); _skipPopTimer = setTimeout(() => skipBtn.classList.remove('pop'), 4000); }   // callout in the narrow bar (CSS shows it only there)
   skipBtn.querySelector('.sk-txt').textContent = _SKIP_UI[st].txt;
   skipBtn.title = _SKIP_UI[st].title;
   skipBtn.setAttribute('aria-disabled', st === 'out' ? 'false' : 'true');
